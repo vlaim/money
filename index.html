@@ -133,6 +133,31 @@
             background-color: #f8f9fa;
             font-weight: bold;
             color: #333;
+            cursor: pointer;
+            user-select: none;
+            position: relative;
+            transition: background-color 0.2s;
+        }
+        
+        th:hover {
+            background-color: #e9ecef;
+        }
+        
+        th.sortable::after {
+            content: '⇅';
+            position: absolute;
+            right: 8px;
+            opacity: 0.5;
+        }
+        
+        th.sort-asc::after {
+            content: '↑';
+            opacity: 1;
+        }
+        
+        th.sort-desc::after {
+            content: '↓';
+            opacity: 1;
         }
         
         tr:hover {
@@ -302,6 +327,56 @@
         .clear-filter:hover {
             background-color: #545b62;
         }
+        
+        .category-breakdown-section {
+            background-color: #f9f9f9;
+            padding: 20px;
+            border-radius: 6px;
+            margin-bottom: 30px;
+        }
+        
+        .category-breakdown-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+            background-color: white;
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .category-breakdown-table th,
+        .category-breakdown-table td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .category-breakdown-table th {
+            background-color: #f8f9fa;
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .category-breakdown-table tr:hover {
+            background-color: #f8f9fa;
+        }
+        
+        .category-breakdown-table .amount-column {
+            text-align: right;
+            font-weight: bold;
+            color: #007bff;
+        }
+        
+        .category-breakdown-table .percentage-column {
+            text-align: right;
+            color: #666;
+            font-size: 14px;
+        }
+        
+        .category-breakdown-table .category-column {
+            min-width: 200px;
+        }
     </style>
 </head>
 <body>
@@ -366,10 +441,10 @@
                 <thead>
                     <tr>
                         <th>#</th>
-                        <th>Date</th>
-                        <th>Category</th>
-                        <th>Amount</th>
-                        <th>Description</th>
+                        <th class="sortable" data-column="date">Date</th>
+                        <th class="sortable" data-column="category">Category</th>
+                        <th class="sortable" data-column="amount">Amount</th>
+                        <th class="sortable" data-column="description">Description</th>
                         <th>Action</th>
                     </tr>
                 </thead>
@@ -391,6 +466,22 @@
                 <canvas id="categoryChart"></canvas>
             </div>
         </div>
+        
+        <div class="category-breakdown-section">
+            <h3>Category Breakdown</h3>
+            <table class="category-breakdown-table">
+                <thead>
+                    <tr>
+                        <th class="category-column">Category</th>
+                        <th class="amount-column">Total Amount</th>
+                        <th class="percentage-column">Percentage</th>
+                        <th style="text-align: center;">Transactions</th>
+                    </tr>
+                </thead>
+                <tbody id="categoryBreakdownTable">
+                </tbody>
+            </table>
+        </div>
     </div>
 
     <script>
@@ -401,6 +492,8 @@
                 this.editingId = null;
                 this.categoryColors = {};
                 this.selectedMonth = null;
+                this.sortColumn = null;
+                this.sortDirection = 'asc';
                 this.initEventListeners();
                 this.renderExpenses();
                 this.setTodaysDate();
@@ -430,7 +523,36 @@
                     this.selectedMonth = e.target.value;
                     this.renderExpenses();
                     this.updateChart();
+                    this.updateCategoryBreakdown();
                     this.updateFilterStatus();
+                });
+                
+                document.querySelectorAll('th.sortable').forEach(th => {
+                    th.addEventListener('click', (e) => {
+                        const column = e.target.dataset.column;
+                        this.sortTable(column);
+                    });
+                });
+            }
+            
+            sortTable(column) {
+                if (this.sortColumn === column) {
+                    this.sortDirection = this.sortDirection === 'asc' ? 'desc' : 'asc';
+                } else {
+                    this.sortColumn = column;
+                    this.sortDirection = 'asc';
+                }
+                
+                this.updateSortHeaders();
+                this.renderExpenses();
+            }
+            
+            updateSortHeaders() {
+                document.querySelectorAll('th.sortable').forEach(th => {
+                    th.classList.remove('sort-asc', 'sort-desc');
+                    if (th.dataset.column === this.sortColumn) {
+                        th.classList.add(this.sortDirection === 'asc' ? 'sort-asc' : 'sort-desc');
+                    }
                 });
             }
             
@@ -717,6 +839,7 @@
                 document.getElementById('monthFilter').value = '';
                 this.renderExpenses();
                 this.updateChart();
+                this.updateCategoryBreakdown();
                 this.updateFilterStatus();
             }
             
@@ -786,7 +909,38 @@
                     });
                 }
                 
-                filteredExpenses.sort((a, b) => new Date(a.date) - new Date(b.date));
+                if (this.sortColumn) {
+                    filteredExpenses.sort((a, b) => {
+                        let aValue, bValue;
+                        
+                        switch (this.sortColumn) {
+                            case 'date':
+                                aValue = new Date(a.date);
+                                bValue = new Date(b.date);
+                                break;
+                            case 'category':
+                                aValue = a.category.toLowerCase();
+                                bValue = b.category.toLowerCase();
+                                break;
+                            case 'amount':
+                                aValue = a.amount;
+                                bValue = b.amount;
+                                break;
+                            case 'description':
+                                aValue = (a.description || '').toLowerCase();
+                                bValue = (b.description || '').toLowerCase();
+                                break;
+                            default:
+                                return 0;
+                        }
+                        
+                        if (aValue < bValue) return this.sortDirection === 'asc' ? -1 : 1;
+                        if (aValue > bValue) return this.sortDirection === 'asc' ? 1 : -1;
+                        return 0;
+                    });
+                } else {
+                    filteredExpenses.sort((a, b) => new Date(a.date) - new Date(b.date));
+                }
 
                 filteredExpenses.forEach((expense, index) => {
                     const row = document.createElement('tr');
@@ -833,11 +987,68 @@
                 this.updateCategoryAutocomplete();
                 this.updateChart();
                 this.updateMonthlyStats();
+                this.updateCategoryBreakdown();
             }
 
             updateTotal() {
                 const total = this.expenses.reduce((sum, expense) => sum + expense.amount, 0);
                 document.getElementById('totalAmount').textContent = total.toFixed(2);
+            }
+            
+            updateCategoryBreakdown() {
+                const categoryTotals = {};
+                const categoryCount = {};
+                
+                let expensesToAnalyze = this.expenses;
+                
+                if (this.selectedMonth) {
+                    expensesToAnalyze = this.expenses.filter(expense => {
+                        const expenseMonth = expense.date.substring(0, 7);
+                        return expenseMonth === this.selectedMonth;
+                    });
+                }
+                
+                expensesToAnalyze.forEach(expense => {
+                    const category = expense.category || 'Other';
+                    categoryTotals[category] = (categoryTotals[category] || 0) + expense.amount;
+                    categoryCount[category] = (categoryCount[category] || 0) + 1;
+                });
+                
+                const totalAmount = Object.values(categoryTotals).reduce((sum, amount) => sum + amount, 0);
+                
+                const sortedCategories = Object.entries(categoryTotals)
+                    .sort(([,a], [,b]) => b - a)
+                    .map(([category, amount]) => ({
+                        category,
+                        amount,
+                        count: categoryCount[category],
+                        percentage: totalAmount > 0 ? (amount / totalAmount) * 100 : 0
+                    }));
+                
+                const tbody = document.getElementById('categoryBreakdownTable');
+                tbody.innerHTML = '';
+                
+                if (sortedCategories.length === 0) {
+                    const row = document.createElement('tr');
+                    row.innerHTML = '<td colspan="4" style="text-align: center; color: #666;">No expenses to display</td>';
+                    tbody.appendChild(row);
+                    return;
+                }
+                
+                sortedCategories.forEach(item => {
+                    const row = document.createElement('tr');
+                    const categoryColor = this.getCategoryColor(item.category);
+                    
+                    row.innerHTML = `
+                        <td class="category-column">
+                            <span class="category-tag" style="background-color: ${categoryColor}">${item.category}</span>
+                        </td>
+                        <td class="amount-column">${item.amount.toFixed(2)}</td>
+                        <td class="percentage-column">${item.percentage.toFixed(1)}%</td>
+                        <td style="text-align: center;">${item.count}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
             }
         }
 
